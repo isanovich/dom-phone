@@ -1,0 +1,35 @@
+name: build
+# The app comes as one file, app.zip, uploaded through the GitHub site. Each good build becomes a release
+# with dom.apk and version.json; the app on the phone updates itself from the latest release.
+on:
+  push:
+    branches: [main]
+    paths: ['app.zip', '.github/workflows/build.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack
+        run: mkdir app && unzip -q app.zip -d app
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -di > "$RUNNER_TEMP/dom.p12"; fi
+      - name: Build
+        env:
+          KEYSTORE: ${{ runner.temp }}/dom.p12
+        run: bash app/build.sh
+      - name: Publish
+        if: hashFiles('app/build/out/dom.apk') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(cat app/build/out/version.txt)-${{ github.run_number }}"
+          gh release create "$tag" app/build/out/dom.apk app/build/out/version.json --title "$tag" --notes "build ${{ github.run_number }}" --latest
+          echo "::notice title=release::$tag"
